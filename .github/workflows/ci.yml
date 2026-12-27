@@ -17,3 +17,18 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run build
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t veriflow .
+      - name: Start the container and test it
+        run: |
+          docker run -d --name veriflow -p 8080:8080 -v veriflow:/data veriflow
+          curl -sf --retry 20 --retry-delay 1 --retry-all-errors http://localhost:8080/api/health
+          curl -sf http://localhost:8080/ | grep -q VeriFlow
+          curl -sf http://localhost:8080/api/firewall/evaluate \
+            -H "content-type: application/json" -H "x-veriflow-workspace: $(uuidgen --random)" \
+            -d '{"agent":"DataAgent","tool":"db.query","args":{"sql":"DROP TABLE customers"}}' | grep -q '"verdict":"block"'
+      - if: failure()
+        run: docker logs veriflow
