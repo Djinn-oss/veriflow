@@ -18,7 +18,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit && tsc -p tests/tsconfig.json --noEmit",
     "test": "vitest run",
     "check": "npm run typecheck && npm test",
-    "demo:video": "bash scripts/generate-demo-video.sh"
+    "demo:video": "bash scripts/generate-demo-video.sh",
+    "demo:voice": "python3 scripts/add-voiceover.py"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",

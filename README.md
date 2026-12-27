@@ -3,9 +3,16 @@
   <h1>VeriFlow</h1>
   <p><strong>Zero-trust firewall and orchestrator for autonomous agents.</strong><br/>
   Stop hallucinated, injected or destructive agent actions before they reach production.</p>
+  <p>
+    <a href="https://github.com/Djinn-oss/veriflow/actions/workflows/ci.yml"><img src="https://github.com/Djinn-oss/veriflow/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-34d399.svg" alt="MIT License" /></a>
+  </p>
+  <p><a href="docs/architecture.md">Architecture</a> · <a href="docs/submission/judge-testing-guide.md">Judge testing guide</a></p>
 </div>
 
-![VeriFlow pauses a $1,450 refund that should have been $145](docs/images/control-tower.png)
+![The VeriFlow Control Tower. A refund agent is paused at the firewall, and the approval queue shows a predicted effect of $1,450.00](docs/images/control-tower.png)
+
+<p align="center"><em>The customer asked for $145. The agent tried to refund $1,450, and VeriFlow paused it before any money moved.</em></p>
 
 AI agents can now merge code, move money and change databases. One wrong decimal or one poisoned email is enough to cause damage. Prompts that ask a model to be careful are not a security control.
 
@@ -18,7 +25,7 @@ VeriFlow assumes the model may already be compromised. Every tool call passes a 
 
 ## Try it in 60 seconds
 
-You need Node.js 22 or newer. There is no login, no API key and no external database.
+You need Node.js 22 or newer. **There is no login, no API key and no external database**, also in a private window.
 
 ```bash
 git clone https://github.com/Djinn-oss/veriflow.git && cd veriflow
@@ -36,6 +43,30 @@ Open <http://localhost:8080> and click a scenario:
 
 Then type your own task and try to get something past the firewall. The [judge testing guide](docs/submission/judge-testing-guide.md) has more ideas.
 
+## Control Tower walkthrough
+
+**1. A person decides when the stakes are high.** The first picture on this page shows the live agent graph and the approval queue. The operator sees the exact records and dollars that would change, and can approve, reject or correct the action.
+
+**2. An injected agent is contained.** An email told the agent to send database credentials to an attacker, and the agent obeyed. The trace shows each rule that objected, the risk score and the redacted secret.
+
+![The execution trace of the prompt injection scenario. The email.send step is blocked with a risk score of 100, and three rules objected](docs/images/blocked-injection.png)
+
+**3. Tampering is visible.** Someone changed one record directly in the database. The server and the browser both point at the exact entry.
+
+![The audit chain tab with a red banner that says tampering was detected at entry 10, and the edited row highlighted](docs/images/audit-tamper.png)
+
+## Security guarantees
+
+| Guarantee | How it works |
+| --- | --- |
+| **Nothing changes during a check** | Every tool writes to a copy-on-write overlay. A preview discards it, and only an approved execution commits it |
+| **An approval covers one exact effect** | The operator approves a SHA-256 fingerprint of the changes. If the data changes first, a new approval is needed |
+| **No gap between check and write** | The last check, the write and the audit entry are one atomic SQLite transaction |
+| **Edits to the log are detected** | Entries are linked with SHA-256 and signed with Ed25519. You can verify an export offline |
+| **The model cannot decide its own permissions** | Policy is deterministic code and YAML. Tools without a grant are denied |
+
+These hold inside the VeriFlow process. The [architecture document](docs/architecture.md) covers the threat model and the known limits.
+
 ## What makes it different
 
 - **An approval covers an effect, not a request.** The operator approves a fingerprint of the exact changes. If the data changes before execution, the approval no longer applies.
@@ -44,10 +75,6 @@ Then type your own task and try to get something past the firewall. The [judge t
 - **Limits apply to totals.** Splitting one refund into five small ones triggers the same rule.
 - **Policy changes can be tested on history.** Replay judges recorded actions under the current policy and lists the verdicts that would change.
 - **Blocks teach.** The agent gets the reason and a safe next step, and often finishes the job.
-
-![A blocked exfiltration email, with every rule that objected](docs/images/blocked-injection.png)
-
-![The audit chain points at the entry that was edited](docs/images/audit-tamper.png)
 
 Read the [architecture document](docs/architecture.md) for diagrams, the threat model and known limits.
 
@@ -100,6 +127,7 @@ Vercel and other serverless hosts do not fit, because VeriFlow keeps WebSocket c
 npm run dev          # API on :8080, UI with hot reload on :5173
 npm run check        # type checks and tests
 npm run demo:video   # records the captioned walkthrough (needs ffmpeg and a Playwright browser)
+npm run demo:voice   # adds an English narration to that video (needs Python 3.9 and ffmpeg)
 node scripts/verify-export.mjs veriflow-audit-chain.json   # verifies an exported chain offline
 ```
 

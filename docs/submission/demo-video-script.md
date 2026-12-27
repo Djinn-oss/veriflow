@@ -2,7 +2,7 @@
 
 Length: 2 minutes 42 seconds. `npm run demo:video` records exactly this walkthrough at 1080p, with captions in the picture and a matching `.srt` file.
 
-The recording has no sound. The captions carry the story, so you can upload it as it is. For a stronger video, read the narration below over it.
+The recording has no sound. `npm run demo:voice` then adds an English narration, timed by the subtitles, and saves `artifacts/veriflow-demo-voiced.mp4`. Upload that file. The voice is synthetic. To use your own, read the narration below over the silent recording.
 
 **To record by hand:** run `npm run demo`, open <http://localhost:8080> in a private window at 1920x1080, and follow the actions.
 
@@ -40,5 +40,7 @@ The recording has no sound. The captions carry the story, so you can upload it a
 > Code: https://github.com/Djinn-oss/veriflow
 >
 > Built for the Zyrelyx Global AI Hackathon.
+
+The narration skips the second line of the title card and the web address on the closing card, because both are on screen.
 
 Set the visibility to **Public** or **Unlisted**, and upload the `.srt` file under Subtitles.

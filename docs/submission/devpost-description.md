@@ -69,6 +69,16 @@ Agent safety is mostly systems engineering. Transactions, least privilege, idemp
 
 typescript, node.js, fastify, react, vite, tailwindcss, sqlite, websocket, zod, anthropic-claude, openai, vitest, playwright, docker
 
+## Image gallery
+
+Upload these three files from `docs/images/`, in this order. The first one becomes a good thumbnail.
+
+| File | Caption |
+| --- | --- |
+| [`control-tower.png`](../images/control-tower.png) | A refund with a slipped decimal waits for a person |
+| [`blocked-injection.png`](../images/blocked-injection.png) | A compromised agent is stopped, with every rule that objected |
+| [`audit-tamper.png`](../images/audit-tamper.png) | The audit chain points at the entry that was edited |
+
 ## Links
 
 - Code: https://github.com/Djinn-oss/veriflow
