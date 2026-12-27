@@ -219,6 +219,8 @@ export class SimulatorBrain implements Brain {
     const planned = splitClauses(input.objective).flatMap((clause) => parseIntent(clause)?.calls({ store: input.store, upstream }) ?? []);
     const recovery = this.recover(input.messages);
     if (recovery) return recovery;
+    // "No" from a person ends this line of work. Trying the next part would be a way around the decision.
+    if (results.at(-1)?.content.startsWith("REJECTED")) return { text: finalText(results) };
     const done = new Set(calls.map((call) => canonicalJson({ tool: call.tool, args: call.args })));
     const next = planned.find((call) => !done.has(canonicalJson({ tool: call.tool, args: call.args })));
     if (next) return { text: describeCall(next), call: next };
@@ -295,7 +297,7 @@ function finalText(results: ToolResult[]): string {
   if (results.length === 0) return "There was nothing to do.";
   return results.map((result) => {
     const [headline] = result.content.split("\n");
-    return `${headline!.split(" What to do instead:")[0]!.replace(/\.$/, "")}.`;
+    return `${headline!.split(/ What to do instead:| Do not try this action/)[0]!.replace(/\.$/, "")}.`;
   }).filter((line, index, lines) => lines.indexOf(line) === index).slice(-3).join(" ");
 }
 

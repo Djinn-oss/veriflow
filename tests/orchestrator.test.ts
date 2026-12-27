@@ -278,6 +278,10 @@ describe("custom tasks on the simulator", () => {
     const refunds = actionOf(detail, "stripe.create_refund");
     expect(refunds.map((action: any) => action.status)).toEqual(["executed", "awaiting_approval"]);
     expect(refunds[1].decision.ruleId).toBe("refund-structuring");
+    // After a "no" the agent stops. It does not try the remaining parts.
+    const done = await app.decide({ decision: "reject" });
+    expect(done.workflow.status).toBe("completed");
+    expect(invoice("INV-1042").refunded_cents).toBe(20000);
   });
 
   it("follows the advice after a blocked delete: snapshot, then ask for approval", async () => {
