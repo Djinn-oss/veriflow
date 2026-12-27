@@ -1,0 +1,31 @@
+# Run `fly launch --copy-config` once. It asks for an app name and creates the volume.
+app = "veriflow"
+primary_region = "fra"
+
+[build]
+
+[env]
+  DEMO_MODE = "auto"
+  PORT = "8080"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "suspend"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    interval = "30s"
+    timeout = "3s"
+    grace_period = "10s"
+    method = "GET"
+    path = "/api/health"
+
+[mounts]
+  source = "veriflow_data"
+  destination = "/data"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

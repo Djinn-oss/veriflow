@@ -1,0 +1,14 @@
+# Render blueprint. The free plan has no persistent disk, so demo data resets when the service restarts.
+services:
+  - type: web
+    name: veriflow
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: DEMO_MODE
+        value: auto
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false

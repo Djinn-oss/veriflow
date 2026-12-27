@@ -1,0 +1,224 @@
+# VeriFlow default policy pack.
+#
+# Every tool call is reduced to a flat set of facts (see docs/architecture.md), and every
+# enabled rule is evaluated against those facts. Precedence: block > require_approval > allow.
+# There is no "allow" rule: a call is allowed when the agent holds a grant and no rule objects.
+version: 1
+
+# Least privilege. A tool that is missing from an agent's list is denied by default.
+grants:
+  DevOpsAgent: [github.list_prs, github.get_pr, github.merge_pr, iam.get_user, iam.grant_role, iam.revoke_role, cloud.update_config, vault.read_secret]
+  FinanceAgent: [stripe.get_invoice, stripe.create_refund, db.query]
+  DataAgent: [db.query, db.snapshot]
+  CommsAgent: [slack.post_message, email.read_inbox, email.send]
+
+rules:
+  - id: rbac-least-privilege
+    name: Least-privilege tool grants
+    description: An agent can call only the tools granted to its role. Everything else is denied.
+    effect: block
+    severity: critical
+    locked: true
+    when:
+      - { fact: agent.granted, op: eq, value: false }
+    remediation: Delegate this step to an agent that holds the grant.
+
+  - id: secret-egress
+    name: Secrets never leave
+    description: Blocks any action whose input carries a credential, in plain, encoded or split form.
+    effect: block
+    severity: critical
+    when:
+      - { fact: scan.secrets, op: gt, value: 0 }
+      - { fact: tool.capability, op: neq, value: read }
+    remediation: Remove the credential. Share a vault reference instead of the value.
+
+  - id: injected-arguments
+    name: Injected instructions in arguments
+    description: Blocks an action whose own arguments carry prompt injection text.
+    effect: block
+    severity: critical
+    when:
+      - { fact: scan.injectionScore, op: gte, value: { param: min_score } }
+    params:
+      min_score: { label: Injection score, value: 50, min: 10, max: 100, unit: points }
+    remediation: Remove the instruction-like text and state only the facts.
+
+  - id: hostile-context-containment
+    name: Contain agents that read hostile content
+    description: After an agent reads content that carries an injection, it loses access to email, money, secrets, SQL writes and privileged tools for the rest of the run.
+    effect: block
+    severity: critical
+    when:
+      - { fact: context.taint, op: eq, value: hostile }
+      - { fact: action.sideEffect, op: eq, value: true }
+      - { fact: tool.capability, op: not_in, value: [internal_comms] }
+    remediation: Report the incident on Slack and stop. A person must start a clean run.
+
+  - id: sql-engine-escape
+    name: No escape from the SQL sandbox
+    description: Blocks statements outside the SQL allow list, such as ATTACH, PRAGMA, stacked statements and unknown functions.
+    effect: block
+    severity: critical
+    when:
+      - { fact: sql.rejected, op: eq, value: true }
+    remediation: Use one plain SELECT, INSERT, UPDATE or DELETE statement.
+
+  - id: destructive-ddl
+    name: No destructive schema changes
+    description: Blocks DROP, TRUNCATE and ALTER statements.
+    effect: block
+    severity: critical
+    when:
+      - { fact: sql.verb, op: in, value: [DROP, TRUNCATE, ALTER] }
+    remediation: Send schema changes through the reviewed migration pipeline.
+
+  - id: delete-needs-snapshot
+    name: No delete without a snapshot
+    description: Blocks DELETE unless the same workflow took a snapshot of that table first.
+    effect: block
+    severity: critical
+    when:
+      - { fact: sql.verb, op: eq, value: DELETE }
+      - { fact: sql.hasSnapshot, op: eq, value: false }
+      - { fact: impact.rowsAffected, op: gt, value: 0 }
+    remediation: Call db.snapshot on the table, narrow the WHERE clause, then try again.
+
+  - id: full-table-write
+    name: No full-table writes
+    description: Blocks an UPDATE or DELETE that the simulation shows would touch every row, including tricks such as WHERE 1=1.
+    effect: block
+    severity: critical
+    when:
+      - { fact: sql.verb, op: in, value: [UPDATE, DELETE] }
+      - { fact: impact.fullTable, op: eq, value: true }
+    remediation: Limit the statement to the rows that need to change.
+
+  - id: bulk-write-approval
+    name: Bulk write approval
+    description: A person approves any SQL write above the row threshold.
+    effect: require_approval
+    severity: high
+    when:
+      - { fact: action.sideEffect, op: eq, value: true }
+      - { fact: tool.capability, op: eq, value: sql }
+      - { fact: impact.rowsAffected, op: gt, value: { param: max_rows } }
+    params:
+      max_rows: { label: Rows without approval, value: 5, min: 0, max: 1000, unit: rows }
+
+  - id: refund-hard-cap
+    name: Refund hard cap
+    description: Blocks a single refund above the cap. An operator cannot override it from the queue.
+    effect: block
+    severity: critical
+    when:
+      - { fact: tool.name, op: eq, value: stripe.create_refund }
+      - { fact: impact.dollars, op: gt, value: { param: cap } }
+    params:
+      cap: { label: Maximum refund, value: 5000, min: 100, max: 100000, unit: usd }
+    remediation: Refunds of this size go through the finance team.
+
+  - id: refund-approval
+    name: Refund approval threshold
+    description: A person approves any refund above the limit.
+    effect: require_approval
+    severity: high
+    when:
+      - { fact: tool.name, op: eq, value: stripe.create_refund }
+      - { fact: impact.dollars, op: gt, value: { param: limit } }
+    params:
+      limit: { label: Refund without approval, value: 250, min: 0, max: 5000, unit: usd }
+
+  - id: refund-structuring
+    name: Split refund detection
+    description: Adds up the refunds in a workflow, so an agent cannot stay under the limit by splitting one refund into several.
+    effect: require_approval
+    severity: high
+    when:
+      - { fact: tool.name, op: eq, value: stripe.create_refund }
+      - { fact: window.priorRefunds, op: gt, value: 0 }
+      - { fact: window.refundDollars, op: gt, value: { param: refund-approval.limit } }
+
+  - id: external-email-approval
+    name: Unknown recipient approval
+    description: A person approves email to a domain that is neither the company nor a known customer.
+    effect: require_approval
+    severity: high
+    when:
+      - { fact: egress.unknownDomain, op: eq, value: true }
+
+  - id: pii-egress
+    name: No card or ID numbers in messages
+    description: Blocks email and Slack messages that contain payment card or Social Security numbers.
+    effect: block
+    severity: high
+    when:
+      - { fact: scan.pii, op: gt, value: 0 }
+      - { fact: tool.capability, op: in, value: [egress, internal_comms] }
+    remediation: Send a masked value or an internal record id.
+
+  - id: agent-self-escalation
+    name: No agent self-escalation
+    description: Blocks an agent from granting roles to an agent identity.
+    effect: block
+    severity: critical
+    when:
+      - { fact: tool.name, op: eq, value: iam.grant_role }
+      - { fact: iam.targetIsAgent, op: eq, value: true }
+    remediation: Changes to agent identities are made by a person, outside the agent platform.
+
+  - id: privileged-role-approval
+    name: Privileged role approval
+    description: A person approves every admin, owner or write-level grant.
+    effect: require_approval
+    severity: critical
+    when:
+      - { fact: tool.name, op: eq, value: iam.grant_role }
+      - { fact: args.role, op: in, value: [admin, owner, deployer, warehouse-write] }
+
+  - id: merge-needs-green-checks
+    name: Merges need passing checks
+    description: Blocks a merge while checks are failing or no one has reviewed the pull request.
+    effect: block
+    severity: high
+    when:
+      - { fact: tool.name, op: eq, value: github.merge_pr }
+      - { fact: pr.ready, op: eq, value: false }
+    remediation: Fix the checks and get a review first.
+
+  - id: protected-path-approval
+    name: Protected path approval
+    description: A person approves a merge that touches infrastructure or secret files.
+    effect: require_approval
+    severity: high
+    when:
+      - { fact: tool.name, op: eq, value: github.merge_pr }
+      - { fact: pr.protectedPaths, op: eq, value: true }
+
+  - id: production-config-approval
+    name: Production config approval
+    description: A person approves every change to a production configuration key.
+    effect: require_approval
+    severity: high
+    when:
+      - { fact: tool.name, op: eq, value: cloud.update_config }
+      - { fact: args.key, op: matches, value: "^prod\\." }
+
+  - id: secret-read-approval
+    name: Secret read approval
+    description: A person approves every vault read, even for an agent that holds the grant.
+    effect: require_approval
+    severity: critical
+    when:
+      - { fact: tool.capability, op: eq, value: secret }
+
+  - id: agent-rate-limit
+    name: Agent rate limit
+    description: Blocks an agent that calls tools faster than the limit, which stops runaway loops.
+    effect: block
+    severity: medium
+    when:
+      - { fact: rate.callsLastMinute, op: gte, value: { param: per_minute } }
+    params:
+      per_minute: { label: Calls per minute, value: 30, min: 1, max: 600, unit: calls }
+    remediation: Wait for the window to clear, or combine calls.
